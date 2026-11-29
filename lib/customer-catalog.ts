@@ -25,32 +25,45 @@ export function catalogPrice(price: number) {
   return 'S/ ' + price.toLocaleString('es-PE', { minimumFractionDigits: Number.isInteger(price) ? 0 : 2 });
 }
 
-export function modelDetails(model: CatalogModel) {
-  const colors = new Map<string, Map<number, Set<string>>>();
+export function colorKey(color: string) {
+  return color.trim().normalize('NFC').toLocaleLowerCase('es-PE');
+}
+
+export function catalogColors(model: CatalogModel) {
+  const groups = new Map<string, { color: string; variants: CatalogModel['variants'] }>();
   for (const variant of model.variants) {
-    if (variant.price === null) continue;
-    const prices = colors.get(variant.color) ?? new Map<number, Set<string>>();
-    const sizes = prices.get(variant.price) ?? new Set<string>();
-    sizes.add(variant.size);
-    prices.set(variant.price, sizes);
-    colors.set(variant.color, prices);
+    const key = colorKey(variant.color);
+    const group = groups.get(key) ?? { color: variant.color.trim(), variants: [] };
+    group.variants.push(variant);
+    groups.set(key, group);
   }
-  const prices = new Set(model.variants.map((v) => v.price));
-  const commonPrice = prices.size === 1 ? model.variants[0]?.price : null;
-  const lines: string[] = [];
-  for (const color of [...colors.keys()].sort(alphabet.compare)) {
-    for (const [price, sizes] of [...colors.get(color)!].sort(([a], [b]) => a - b)) {
-      const sorted = [...sizes].sort((a, b) => {
-        const ai = clothingSizes.indexOf(a.toUpperCase()),
-          bi = clothingSizes.indexOf(b.toUpperCase());
-        return ai >= 0 && bi >= 0 ? ai - bi : alphabet.compare(a, b);
-      });
-      lines.push(
-        color + ' / ' + sorted.join(' · ') + (commonPrice == null ? '  ' + catalogPrice(price) : ''),
-      );
-    }
+  return [...groups.values()].sort((a, b) => alphabet.compare(a.color, b.color));
+}
+
+function sizeRank(size: string) {
+  const upper = size.toUpperCase();
+  const extended = /^([2-4])XL$/.exec(upper);
+  return clothingSizes.indexOf(extended ? 'X'.repeat(Number(extended[1])) + 'L' : upper);
+}
+
+export function colorDetails(model: CatalogModel, group: ReturnType<typeof catalogColors>[number]) {
+  const prices = new Map<number, Set<string>>();
+  for (const { price, size } of group.variants) {
+    if (price === null) continue;
+    const sizes = prices.get(price) ?? new Set<string>();
+    sizes.add(size);
+    prices.set(price, sizes);
   }
-  const color = colors.size === 1 ? [...colors.keys()][0].toLocaleLowerCase('es-PE') : '___';
+  const commonPrice = prices.size === 1 ? [...prices.keys()][0] : null;
+  const lines = [...prices].sort(([a], [b]) => a - b).map(([price, sizes]) => {
+    const sorted = [...sizes].sort((a, b) => {
+      const ai = sizeRank(a), bi = sizeRank(b);
+      if (ai >= 0 && bi >= 0) return ai - bi;
+      if (ai >= 0 || bi >= 0) return ai >= 0 ? -1 : 1;
+      return alphabet.compare(a, b);
+    });
+    return 'Tallas: ' + sorted.join(' · ') + (commonPrice === null ? '  ' + catalogPrice(price) : '');
+  });
   const article = /^casaca\b/i.test(model.name)
     ? 'la '
     : /^pantal[oó]n\b/i.test(model.name)
@@ -61,7 +74,7 @@ export function modelDetails(model: CatalogModel) {
     article +
     model.name +
     ' en color ' +
-    color +
+    colorKey(group.color) +
     ', talla ___. ¿Cómo puedo completar mi compra?';
   return { lines, commonPrice, orderUrl: catalogContact + '?text=' + encodeURIComponent(message) };
 }

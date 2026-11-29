@@ -1,17 +1,27 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { catalogIssue, catalogSection, type CatalogModel } from '@/lib/customer-catalog';
+import { catalogColors, colorKey, catalogIssue, catalogSection, type CatalogModel } from '@/lib/customer-catalog';
 import { readCustomerCatalog } from '@/lib/customer-catalog-actions';
 import { productPhotoUrl } from '@/lib/product-photo';
 
-async function productImage(model: CatalogModel) {
+function photoKey(model: CatalogModel, color: string) {
+  return JSON.stringify([model.id, colorKey(color)]);
+}
+
+async function productImage(model: CatalogModel, file?: File) {
   // Private product photos are read through the same authenticated route as Productos.
   const failure = 'No se pudo cargar la foto de «' + model.name + '». Reintenta o excluye este modelo.';
   try {
-    const response = await fetch(productPhotoUrl(model.id, model.photo!, 'ampliada'), { cache: 'no-store' });
-    if (!response.ok) throw new Error();
-    const bitmap = await createImageBitmap(await response.blob());
+    let source: Blob;
+    if (file) {
+      source = file;
+    } else {
+      const response = await fetch(productPhotoUrl(model.id, model.photo!, 'ampliada'), { cache: 'no-store' });
+      if (!response.ok) throw new Error();
+      source = await response.blob();
+    }
+    const bitmap = await createImageBitmap(source);
     const canvas = document.createElement('canvas');
     const scale = Math.min(1, 750 / Math.max(bitmap.width, bitmap.height));
     canvas.width = Math.max(1, Math.round(bitmap.width * scale));
@@ -30,7 +40,7 @@ async function productImage(model: CatalogModel) {
       bitmap.close();
     }
   } catch {
-    throw new Error(failure);
+    throw new Error(file ? 'No se pudo leer «' + file.name + '». Elige otra foto para este color.' : failure);
   }
 }
 
@@ -41,6 +51,7 @@ export function CustomerCatalog({ initial }: { initial: CatalogModel[] }) {
       ['Casacas tácticas', 'Pantalones de trekking'].includes(s),
     ),
   );
+  const [photos, setPhotos] = useState<Record<string, File>>({});
   const [excluded, setExcluded] = useState<string[]>([]);
   const [preview, setPreview] = useState<{ url: string; key: string } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -55,6 +66,8 @@ export function CustomerCatalog({ initial }: { initial: CatalogModel[] }) {
   const categories = [...new Set(inventory.map((p) => catalogSection(p.category)))].sort();
   const inSection = (p: CatalogModel) => selected.includes(catalogSection(p.category));
   const included = (p: CatalogModel) => inSection(p) && !excluded.includes(p.id) && !catalogIssue(p);
+  const selectedModels = inventory.filter(included);
+  const cardCount = selectedModels.reduce((total, model) => total + catalogColors(model).length, 0);
   function reset() {
     setPreview(null);
     setError('');
@@ -87,6 +100,10 @@ export function CustomerCatalog({ initial }: { initial: CatalogModel[] }) {
       const { buildCustomerPdf } = await import('@/lib/customer-catalog-pdf');
       const bytes = await buildCustomerPdf(models, result.date, {
         product: productImage,
+        colorProduct(model, color) {
+          const file = photos[photoKey(model, color)];
+          return file ? productImage(model, file) : undefined;
+        },
         async asset(name) {
           const response = await fetch('/catalogo/' + name);
           if (!response.ok) throw new Error('No se pudo cargar la plantilla del catálogo.');
@@ -133,7 +150,7 @@ export function CustomerCatalog({ initial }: { initial: CatalogModel[] }) {
         ))}
       </fieldset>
       <details>
-        <summary>Revisar modelos ({inventory.filter(included).length} incluidos)</summary>
+        <summary>Revisar modelos ({selectedModels.length} incluidos · {cardCount} fichas por color)</summary>
         <fieldset disabled={busy}>
           <legend>Modelos de las categorías seleccionadas</legend>
           {inventory.filter(inSection).map((model) => {
@@ -158,6 +175,45 @@ export function CustomerCatalog({ initial }: { initial: CatalogModel[] }) {
           })}
         </fieldset>
       </details>
+      {selectedModels.length > 0 && (
+        <details>
+          <summary>Fotos por color para este PDF</summary>
+          <p>Puedes elegir una foto para cada color. Si la dejas vacía, se usará la foto del modelo.</p>
+          {selectedModels.map((model) => (
+            <fieldset disabled={busy} key={model.id}>
+              <legend>{model.name}</legend>
+              {catalogColors(model).map(({ color }) => {
+                const key = photoKey(model, color);
+                return (
+                  <div key={key}>
+                    <label>
+                      {color}
+                      <input type="file" accept="image/*" onChange={(event) => {
+                        const file = event.target.files?.[0];
+                        if (!file) return;
+                        reset();
+                        setPhotos((previous) => ({ ...previous, [key]: file }));
+                      }} />
+                    </label>
+                    {photos[key] && (
+                      <button type="button" className="btn outline" onClick={(event) => {
+                        const input = event.currentTarget.parentElement?.querySelector('input');
+                        if (input) input.value = '';
+                        reset();
+                        setPhotos((previous) => {
+                          const next = { ...previous };
+                          delete next[key];
+                          return next;
+                        });
+                      }}>Quitar {photos[key].name}</button>
+                    )}
+                  </div>
+                );
+              })}
+            </fieldset>
+          ))}
+        </details>
+      )}
       <div className="customer-catalog-actions">
         <button className="btn outline" disabled={busy} onClick={() => generate(false)}>
           Generar vista previa
