@@ -4,12 +4,14 @@ import {
   catalogContact,
   catalogPrice,
   catalogSection,
-  modelDetails,
+  catalogColors,
+  colorDetails,
   type CatalogModel,
 } from './customer-catalog';
 
 type Images = {
   asset: (name: string) => Promise<Uint8Array>;
+  colorProduct?: (model: CatalogModel, color: string) => Promise<Uint8Array> | undefined;
   product: (model: CatalogModel) => Promise<Uint8Array>;
 };
 const width = 595.28,
@@ -145,12 +147,17 @@ export async function buildCustomerPdf(models: CatalogModel[], date: string, ima
     text(p, margin, 100, 'Índice', 30, bold);
     indexPages.push(p);
   }
-  type CardLine = { value: string; type: 'name' | 'copy' | 'price' | 'link' };
-  const lineHeight = (l: CardLine) => ({ name: 17, copy: 14, price: 26, link: 21 })[l.type];
+  type CardLine = { value: string; type: 'name' | 'color' | 'copy' | 'price' | 'link' };
+  const lineHeight = (l: CardLine) => ({ name: 17, color: 15, copy: 14, price: 26, link: 21 })[l.type];
+  const modelPhotos = new Map<string, ReturnType<typeof doc.embedJpg>>();
   for (const section of sections) {
-    const sectionModels = groups
+    const sectionCards = groups
       .get(section)!
-      .sort((a, b) => a.name.localeCompare(b.name, 'es') || a.id.localeCompare(b.id));
+      .sort((a, b) => a.name.localeCompare(b.name, 'es') || a.id.localeCompare(b.id))
+      .flatMap((model) => {
+        const colors = catalogColors(model);
+        return colors.map((group) => ({ model, group, multipleColors: colors.length > 1 }));
+      });
     let p = page();
     header(p);
     indexItems.push({ section, target: p, number: doc.getPageCount() });
@@ -174,22 +181,28 @@ export async function buildCustomerPdf(models: CatalogModel[], date: string, ima
       header(p);
       y = heading();
     };
-    for (let start = 0; start < sectionModels.length; start += 3) {
-      const batch = sectionModels.slice(start, start + 3);
+    for (let start = 0; start < sectionCards.length; start += 3) {
+      const batch = sectionCards.slice(start, start + 3);
       const cards = await Promise.all(
-        batch.map(async (model) => {
-          const photo = await doc.embedJpg(await images.product(model));
-          const details = modelDetails(model);
+        batch.map(async ({ model, group, multipleColors }) => {
+          const exact = images.colorProduct?.(model, group.color);
+          let photo = exact ? exact.then((bytes) => doc.embedJpg(bytes)) : modelPhotos.get(model.id);
+          if (!photo) {
+            photo = images.product(model).then((bytes) => doc.embedJpg(bytes));
+            modelPhotos.set(model.id, photo);
+          }
+          const details = colorDetails(model, group);
           const lines: CardLine[] = [];
           for (const value of wrap(model.name, bold, 12, cardWidth)) lines.push({ type: 'name', value });
+          for (const value of wrap(group.color, bold, 10.5, cardWidth)) lines.push({ type: 'color', value });
           for (const value of wrap(model.description ?? '', normal, 9.5, cardWidth))
             lines.push({ type: 'copy', value });
           for (const variant of details.lines)
             for (const value of wrap(variant, normal, 9.5, cardWidth)) lines.push({ type: 'copy', value });
           if (details.commonPrice != null)
             lines.push({ type: 'price', value: catalogPrice(details.commonPrice) });
-          lines.push({ type: 'link', value: 'Consultar este modelo' });
-          return { model, photo, lines, orderUrl: details.orderUrl };
+          lines.push({ type: 'link', value: 'Pedir por WhatsApp' });
+          return { model, color: group.color, photo: await photo, reference: multipleColors && !exact, lines, orderUrl: details.orderUrl };
         }),
       );
       const photoHeight = section === 'Casacas tácticas' ? 205 : 195;
@@ -205,16 +218,18 @@ export async function buildCustomerPdf(models: CatalogModel[], date: string, ima
           let base = y;
           if (!continuation) {
             rect(p, x, base, cardWidth, photoHeight, light);
-            const im = card.photo.scaleToFit(cardWidth - 8, photoHeight - 8);
+            const imageHeight = photoHeight - (card.reference ? 14 : 0);
+            const im = card.photo.scaleToFit(cardWidth - 8, imageHeight - 8);
             p.drawImage(card.photo, {
               x: x + (cardWidth - im.width) / 2,
-              y: height - base - (photoHeight + im.height) / 2,
+              y: height - base - (imageHeight + im.height) / 2,
               width: im.width,
               height: im.height,
             });
+            if (card.reference) text(p, x + 5, base + photoHeight - 4, 'Foto de referencia del modelo', 7.5, normal, grey);
             base += photoHeight + 7;
           } else {
-            for (const name of wrap(card.model.name + ' (cont.)', bold, 10, cardWidth)) {
+            for (const name of wrap(card.model.name + ' · ' + card.color + ' (cont.)', bold, 10, cardWidth)) {
               base += 14;
               text(p, x, base, name, 10, bold);
             }
@@ -229,7 +244,8 @@ export async function buildCustomerPdf(models: CatalogModel[], date: string, ima
               text(p, x, base - 2, l.value, 9.5, normal);
               rect(p, x, base, normal.widthOfTextAtSize(l.value, 9.5), 0.5);
               link(p, x, base - 15, cardWidth, 19, card.orderUrl);
-            } else text(p, x, base, l.value, l.type === 'name' ? 12 : 9.5, l.type === 'name' ? bold : normal);
+            } else if (l.type === 'color') text(p, x, base, l.value, 10.5, bold);
+            else text(p, x, base, l.value, l.type === 'name' ? 12 : 9.5, l.type === 'name' ? bold : normal);
           }
           end = Math.max(end, base);
         });

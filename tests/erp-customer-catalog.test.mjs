@@ -68,52 +68,70 @@ test('Catálogo: stock por combinación, seguridad de lectura y salida sin campo
   await session(db, null, 'anon');
   await assert.rejects(snapshot(), /permission denied/i);
 });
-test('Catálogo: agrupa tallas por precio y color, redacta el pedido y marca fotos faltantes', () => {
-  assert.deepEqual(catalog.modelDetails(model).lines, ['Beige / 30 · 32  S/ 119', 'Negro / 32 · 34  S/ 129']);
-  const url = new URL(catalog.modelDetails(model).orderUrl);
-  assert.equal(url.pathname, '/51989891140');
-  assert.match(url.searchParams.get('text'), /color ___, talla ___/);
+test('Catálogo: una ficha por color, con sus tallas, precios y enlace de pedido', () => {
+  const mixed = { ...model, variants: [...model.variants,
+    { color: ' NEGRO ', size: '36', price: 139 },
+    { color: 'Negro', size: '34', price: 129 },
+  ] };
+  const groups = catalog.catalogColors(mixed);
+  assert.deepEqual(groups.map((g) => g.color), ['Beige', 'Negro']);
+  const [beige, negro] = groups.map((g) => catalog.colorDetails(mixed, g));
+  assert.deepEqual(beige.lines, ['Tallas: 30 · 32']);
+  assert.equal(beige.commonPrice, 119);
+  assert.deepEqual(negro.lines, ['Tallas: 32 · 34  S/ 129', 'Tallas: 36  S/ 139']);
+  assert.equal(negro.commonPrice, null);
+  for (const [card, color] of [[beige, 'beige'], [negro, 'negro']]) {
+    const url = new URL(card.orderUrl);
+    assert.equal(url.pathname, '/51989891140');
+    assert.ok(url.searchParams.get('text').includes('Pantalón Ladera en color ' + color + ', talla ___'));
+  }
   assert.equal(catalog.catalogIssue({ ...model, photo: null }), 'Falta la foto');
-  const single = {
-    ...model,
-    variants: [
-      { color: 'Oliva', size: 'XL', price: 129 },
-      { color: 'Oliva', size: 'M', price: 129 },
-    ],
-  };
-  assert.deepEqual(catalog.modelDetails(single).lines, ['Oliva / M · XL']);
-  assert.match(
-    new URL(catalog.modelDetails(single).orderUrl).searchParams.get('text'),
-    /en color oliva, talla ___/,
-  );
 });
-test('PDF: A4 vertical, cuatro modelos distintos, enlaces por producto y continuación para muchos colores', async () => {
+test('PDF: casacas y pantalones en fichas horizontales por color, también al paginar', async () => {
   const asset = (name) => fs.readFile(new URL('../public/catalogo/' + name, import.meta.url));
-  const manyColors = {
-    ...model,
-    name: 'Casaca de prueba',
-    category: 'Casacas',
-    variants: Array.from({ length: 90 }, (_, i) => ({ color: 'Color ' + i, size: 'M', price: 100 })),
+  const jacket = { ...model, name: 'Casaca de prueba', category: 'Casacas',
+    variants: Array.from({ length: 12 }, (_, i) => ({ color: 'Color ' + i, size: 'M', price: 100 })),
   };
   const models = [
-    manyColors,
+    jacket,
     ...Array.from({ length: 4 }, (_, i) => ({ ...model, id: 'id-' + i, name: 'Pantalón ' + i })),
   ];
+  const fetched = [];
+  const exact = [];
   const bytes = await buildCustomerPdf(models, '28/11/2026', {
     asset,
-    product: () => asset('cargo-beige.jpg'),
+    product: (m) => { fetched.push(m.id); return asset('cargo-beige.jpg'); },
+    colorProduct: (m, color) => {
+      if (m.id !== 'id-0' || color !== 'Negro') return;
+      exact.push([m.id, color]);
+      return asset('casaca-negra.jpg');
+    },
   });
+  assert.deepEqual(fetched.sort(), models.map((m) => m.id).sort());
+  assert.deepEqual(exact, [['id-0', 'Negro']]);
   const pdf = await PDFDocument.load(bytes);
-  assert.ok(pdf.getPageCount() >= 4);
   const links = [];
   for (const page of pdf.getPages()) {
     assert.ok(page.getHeight() > page.getWidth());
-    const annots = page.node.Annots();
-    for (const ref of annots?.asArray() ?? []) {
-      const a = pdf.context.lookup(ref).lookup(PDFName.of('A'));
-      if (a) links.push(a.lookup(PDFName.of('URI')).decodeText());
+    const rows = new Map();
+    for (const ref of page.node.Annots()?.asArray() ?? []) {
+      const annot = pdf.context.lookup(ref);
+      const action = annot.lookup(PDFName.of('A'));
+      if (!action) continue;
+      const uri = action.lookup(PDFName.of('URI')).decodeText();
+      if (uri === catalog.catalogContact) continue;
+      links.push(uri);
+      const [x, y] = annot.lookup(PDFName.of('Rect')).asArray().map((n) => n.asNumber());
+      const xs = rows.get(y) ?? [];
+      xs.push(x);
+      rows.set(y, xs);
     }
+    for (const xs of rows.values()) {
+      assert.ok(xs.length <= 3);
+      assert.deepEqual(xs, [...xs].sort((a, b) => a - b));
+    }
+    if (page === pdf.getPages()[1]) assert.equal([...rows.values()][0].length, 3);
   }
-  assert.equal(links.length, 6);
-  for (const m of models) assert.ok(links.includes(catalog.modelDetails(m).orderUrl));
+  assert.equal(links.length, 20);
+  assert.deepEqual(links, models.flatMap((m) => catalog.catalogColors(m).map((g) => catalog.colorDetails(m, g).orderUrl)));
 });
