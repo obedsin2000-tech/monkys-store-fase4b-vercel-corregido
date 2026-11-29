@@ -147,8 +147,8 @@ export async function buildCustomerPdf(models: CatalogModel[], date: string, ima
     text(p, margin, 100, 'Índice', 30, bold);
     indexPages.push(p);
   }
-  type CardLine = { value: string; type: 'name' | 'color' | 'copy' | 'price' | 'link' };
-  const lineHeight = (l: CardLine) => ({ name: 17, color: 15, copy: 14, price: 26, link: 21 })[l.type];
+  type CardLine = { value: string; type: 'name' | 'availability' | 'copy' | 'price' | 'link' };
+  const lineHeight = (l: CardLine) => ({ name: 17, availability: 15, copy: 14, price: 26, link: 21 })[l.type];
   const modelPhotos = new Map<string, ReturnType<typeof doc.embedJpg>>();
   for (const section of sections) {
     const sectionCards = groups
@@ -194,11 +194,10 @@ export async function buildCustomerPdf(models: CatalogModel[], date: string, ima
           const details = colorDetails(model, group);
           const lines: CardLine[] = [];
           for (const value of wrap(model.name, bold, 12, cardWidth)) lines.push({ type: 'name', value });
-          for (const value of wrap(group.color, bold, 10.5, cardWidth)) lines.push({ type: 'color', value });
           for (const value of wrap(model.description ?? '', normal, 9.5, cardWidth))
             lines.push({ type: 'copy', value });
           for (const variant of details.lines)
-            for (const value of wrap(variant, normal, 9.5, cardWidth)) lines.push({ type: 'copy', value });
+            for (const value of wrap(variant, bold, 10, cardWidth)) lines.push({ type: 'availability', value });
           if (details.commonPrice != null)
             lines.push({ type: 'price', value: catalogPrice(details.commonPrice) });
           lines.push({ type: 'link', value: 'Pedir por WhatsApp' });
@@ -244,7 +243,7 @@ export async function buildCustomerPdf(models: CatalogModel[], date: string, ima
               text(p, x, base - 2, l.value, 9.5, normal);
               rect(p, x, base, normal.widthOfTextAtSize(l.value, 9.5), 0.5);
               link(p, x, base - 15, cardWidth, 19, card.orderUrl);
-            } else if (l.type === 'color') text(p, x, base, l.value, 10.5, bold);
+            } else if (l.type === 'availability') text(p, x, base, l.value, 10, bold);
             else text(p, x, base, l.value, l.type === 'name' ? 12 : 9.5, l.type === 'name' ? bold : normal);
           }
           end = Math.max(end, base);

@@ -62,7 +62,7 @@ export function colorDetails(model: CatalogModel, group: ReturnType<typeof catal
       if (ai >= 0 || bi >= 0) return ai >= 0 ? -1 : 1;
       return alphabet.compare(a, b);
     });
-    return 'Tallas: ' + sorted.join(' · ') + (commonPrice === null ? '  ' + catalogPrice(price) : '');
+    return group.color + ' / ' + sorted.join(' · ') + (commonPrice === null ? '  ' + catalogPrice(price) : '');
   });
   const article = /^casaca\b/i.test(model.name)
     ? 'la '

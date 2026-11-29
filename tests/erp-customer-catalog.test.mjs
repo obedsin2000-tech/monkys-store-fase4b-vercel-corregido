@@ -76,9 +76,9 @@ test('Catálogo: una ficha por color, con sus tallas, precios y enlace de pedido
   const groups = catalog.catalogColors(mixed);
   assert.deepEqual(groups.map((g) => g.color), ['Beige', 'Negro']);
   const [beige, negro] = groups.map((g) => catalog.colorDetails(mixed, g));
-  assert.deepEqual(beige.lines, ['Tallas: 30 · 32']);
+  assert.deepEqual(beige.lines, ['Beige / 30 · 32']);
   assert.equal(beige.commonPrice, 119);
-  assert.deepEqual(negro.lines, ['Tallas: 32 · 34  S/ 129', 'Tallas: 36  S/ 139']);
+  assert.deepEqual(negro.lines, ['Negro / 32 · 34  S/ 129', 'Negro / 36  S/ 139']);
   assert.equal(negro.commonPrice, null);
   for (const [card, color] of [[beige, 'beige'], [negro, 'negro']]) {
     const url = new URL(card.orderUrl);
