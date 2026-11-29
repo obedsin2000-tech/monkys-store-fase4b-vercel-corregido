@@ -193,3 +193,36 @@ test('Fotos servidor: una respuesta interrumpida conserva los archivos de la ref
   assert.ok(current);
   assert.deepEqual(deleted, []);
 });
+
+test('Fotos por color: persisten por modelo, se comparten entre tallas y se respetan al descargar', async t => {
+  const db = await database();
+  t.after(() => db.close());
+  await db.query('SELECT public.import_catalog($1::jsonb)', [JSON.stringify([
+    { ...productData, sku: crypto.randomUUID(), color: 'Azul marino', size: 'M' },
+    { ...productData, sku: crypto.randomUUID(), color: 'AZUL MARINO', size: 'XL' },
+    { ...productData, sku: crypto.randomUUID(), color: 'Negro', size: 'M' },
+  ])]);
+  const id = (await db.query('SELECT id FROM public.products')).rows[0].id;
+  const general = crypto.randomUUID(), blue = crypto.randomUUID(), black = crypto.randomUUID();
+  for (const photo of [general, blue, black]) await storePhotos(db, photoNames(id, photo));
+  const setColor = async (color, expected, photo) => (await db.query(
+    'SELECT public.set_product_color_photo($1,$2,$3,$4) AS ok', [id, color, expected, photo],
+  )).rows[0].ok;
+  assert.equal(await setPhoto(db, id, null, general), true);
+  assert.equal(await setColor('Azul marino', null, blue), true);
+  assert.equal(await setColor('Negro', null, black), true);
+  assert.equal(await setColor('Negro', null, blue), false);
+  assert.equal(await setColor('Inexistente', null, blue), false);
+  assert.equal((await db.query('DELETE FROM storage.objects RETURNING name')).rows.length, 0);
+  await session(db, operatorId);
+  const [snapshot] = (await db.query('SELECT public.customer_catalog_snapshot() AS models')).rows[0].models;
+  assert.equal(snapshot.photo, general);
+  for (const v of snapshot.variants) assert.equal(v.photo, v.color === 'Negro' ? black : blue);
+  assert.equal((await db.query('SELECT name FROM storage.objects')).rows.length, 6);
+  await assert.rejects(setColor('Negro', black, null), /administrador/);
+  await session(db, adminId);
+  assert.equal(await setColor(' AZUL MARINO ', blue, null), true);
+  assert.deepEqual((await db.query('DELETE FROM storage.objects RETURNING name')).rows.map(r => r.name).sort(), photoNames(id, blue));
+  const colors = (await db.query('SELECT color_photo_ids FROM public.products WHERE id=$1', [id])).rows[0].color_photo_ids;
+  assert.deepEqual(colors, { negro: black });
+});

@@ -4,6 +4,13 @@ export const PRODUCT_PHOTO_ACCEPT = '.jpg,.jpeg,.png,.webp,image/jpeg,image/png,
 export const PRODUCT_PHOTO_HINT = 'JPG, PNG o WebP. Máximo 2 MB.';
 export const PRODUCT_PHOTO_MIGRATION = '012_fotos_referencia.sql';
 
+export const COLOR_PHOTO_MIGRATION = '017_fotos_por_color.sql';
+
+export function storedColorPhoto(photos: Record<string, string> | undefined, color: string) {
+  const key = color.trim().normalize('NFC').toLocaleLowerCase('es-PE');
+  return photos && Object.hasOwn(photos, key) ? photos[key] : null;
+}
+
 export type ProductPhotoView = 'miniatura' | 'ampliada';
 
 export function productPhotoFileError(file: Pick<File, 'name' | 'type' | 'size'>) {

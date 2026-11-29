@@ -9,7 +9,7 @@ function photoKey(model: CatalogModel, color: string) {
   return JSON.stringify([model.id, colorKey(color)]);
 }
 
-async function productImage(model: CatalogModel, file?: File) {
+async function productImage(model: CatalogModel, file?: File, photoId = model.photo) {
   // Private product photos are read through the same authenticated route as Productos.
   const failure = 'No se pudo cargar la foto de «' + model.name + '». Reintenta o excluye este modelo.';
   try {
@@ -17,7 +17,7 @@ async function productImage(model: CatalogModel, file?: File) {
     if (file) {
       source = file;
     } else {
-      const response = await fetch(productPhotoUrl(model.id, model.photo!, 'ampliada'), { cache: 'no-store' });
+      const response = await fetch(productPhotoUrl(model.id, photoId!, 'ampliada'), { cache: 'no-store' });
       if (!response.ok) throw new Error();
       source = await response.blob();
     }
@@ -66,7 +66,10 @@ export function CustomerCatalog({ initial }: { initial: CatalogModel[] }) {
   const categories = [...new Set(inventory.map((p) => catalogSection(p.category)))].sort();
   const inSection = (p: CatalogModel) => selected.includes(catalogSection(p.category));
   const included = (p: CatalogModel) => inSection(p) && !excluded.includes(p.id) && !catalogIssue(p);
-  const selectedModels = inventory.filter(included);
+  function withPhotos(model: CatalogModel) {
+    return model.photo ? model : { ...model, variants: model.variants.filter((variant) => variant.photo) };
+  }
+  const selectedModels = inventory.filter(included).map(withPhotos);
   const cardCount = selectedModels.reduce((total, model) => total + catalogColors(model).length, 0);
   function reset() {
     setPreview(null);
@@ -81,7 +84,7 @@ export function CustomerCatalog({ initial }: { initial: CatalogModel[] }) {
       const result = await readCustomerCatalog();
       if (!result.ok) throw new Error(result.message);
       setInventory(result.models);
-      const models = result.models.filter(included);
+      const models = result.models.filter(included).map(withPhotos);
       if (!models.length) {
         setPreview(null);
         throw new Error('No hay modelos con foto, precio y stock en la selección.');
@@ -99,7 +102,7 @@ export function CustomerCatalog({ initial }: { initial: CatalogModel[] }) {
       }
       const { buildCustomerPdf } = await import('@/lib/customer-catalog-pdf');
       const bytes = await buildCustomerPdf(models, result.date, {
-        product: productImage,
+        product: (model, photoId) => productImage(model, undefined, photoId),
         colorProduct(model, color) {
           const file = photos[photoKey(model, color)];
           return file ? productImage(model, file) : undefined;
@@ -169,6 +172,7 @@ export function CustomerCatalog({ initial }: { initial: CatalogModel[] }) {
                   }}
                 />
                 {model.name}
+                {!problem && !model.photo && model.variants.some((v) => !v.photo) && <small> · Se incluyen los colores con foto.</small>}
                 {problem && <small> · {problem}. Excluido de la exportación.</small>}
               </label>
             );
@@ -178,7 +182,7 @@ export function CustomerCatalog({ initial }: { initial: CatalogModel[] }) {
       {selectedModels.length > 0 && (
         <details>
           <summary>Fotos por color para este PDF</summary>
-          <p>Puedes elegir una foto para cada color. Si la dejas vacía, se usará la foto del modelo.</p>
+          <p>El catálogo usa las fotos guardadas en Productos. Aquí puedes cambiar una foto solo para este PDF.</p>
           {selectedModels.map((model) => (
             <fieldset disabled={busy} key={model.id}>
               <legend>{model.name}</legend>

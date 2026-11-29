@@ -6,11 +6,13 @@ import { PRODUCT_PHOTO_ACCEPT, PRODUCT_PHOTO_HINT, productPhotoFileError } from 
 export function ReferencePhotoInput({
   file,
   onChange,
+  label = 'Foto de referencia',
   optional = false,
   disabled = false,
 }: {
   file: File | null;
   onChange: (file: File | null) => void;
+  label?: string;
   optional?: boolean;
   disabled?: boolean;
 }) {
@@ -38,7 +40,7 @@ export function ReferencePhotoInput({
 
   return (
     <div className="reference-photo-input">
-      <label htmlFor={id}>Foto de referencia</label>
+      <label htmlFor={id}>{label}</label>
       <input
         ref={input}
         id={id}

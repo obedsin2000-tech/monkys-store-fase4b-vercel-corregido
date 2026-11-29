@@ -5,23 +5,29 @@ import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 import { requireUser } from '@/lib/auth';
 import { prepareProductPhoto } from '@/lib/product-photo-image';
-import { PRODUCT_PHOTO_BUCKET, PRODUCT_PHOTO_MIGRATION, productPhotoPath } from '@/lib/product-photo';
+import { COLOR_PHOTO_MIGRATION, PRODUCT_PHOTO_BUCKET, PRODUCT_PHOTO_MIGRATION, productPhotoPath, storedColorPhoto } from '@/lib/product-photo';
 import type { ActionResult } from '@/lib/types';
 
 const ids = z.object({ productId: z.uuid(), expectedId: z.uuid().nullable() });
 const conflictMessage = 'La foto cambió en otra sesión. Revisa la foto actual y vuelve a guardar.';
-const setupMessage = `Aplica ${PRODUCT_PHOTO_MIGRATION} en Supabase para habilitar las fotos.`;
 
 type PhotoChange = { kind: 'save'; formData: FormData } | { kind: 'remove' };
 
-async function changeReferencePhoto(productId: string, expectedId: string | null, change: PhotoChange): Promise<ActionResult> {
+async function changeReferencePhoto(productId: string, expectedId: string | null, change: PhotoChange, color?: string): Promise<ActionResult> {
   const parsed = ids.safeParse({ productId, expectedId });
-  if (!parsed.success) return { ok: false, error: 'El producto o su referencia de foto no son válidos.' };
+  if (!parsed.success || (color !== undefined && (typeof color !== 'string' || !color.trim()))) return { ok: false, error: 'El producto o su referencia de foto no son válidos.' };
 
   const { supabase, role } = await requireUser();
   if (role !== 'admin') return { ok: false, error: 'La gestión de fotos requiere permisos de administrador.' };
 
-  const readReference = () => supabase.from('products').select('reference_photo_id').eq('id', productId).maybeSingle();
+  const setupMessage = `Aplica ${color ? COLOR_PHOTO_MIGRATION : PRODUCT_PHOTO_MIGRATION} en Supabase para habilitar las fotos.`;
+  const readReference = async () => {
+    if (color) {
+      const { data, error } = await supabase.from('products').select('color_photo_ids').eq('id', productId).maybeSingle();
+      return { data: data && { reference_photo_id: storedColorPhoto(data.color_photo_ids, color) }, error };
+    }
+    return supabase.from('products').select('reference_photo_id').eq('id', productId).maybeSingle();
+  };
   const { data: current, error: readError } = await readReference();
   if (readError) {
     return {
@@ -77,7 +83,8 @@ async function changeReferencePhoto(productId: string, expectedId: string | null
   }
 
   try {
-    const { data: saved, error } = await supabase.rpc('set_product_reference_photo', {
+    const { data: saved, error } = await supabase.rpc(color ? 'set_product_color_photo' : 'set_product_reference_photo', {
+      ...(color ? { p_color: color } : {}),
       p_product: productId,
       p_expected: expectedId,
       p_photo: nextId,
@@ -104,17 +111,18 @@ async function changeReferencePhoto(productId: string, expectedId: string | null
 
   const cleaned = !expectedId || await discard(expectedId);
   revalidatePath('/productos');
-  const message = change.kind === 'save' ? 'Foto de referencia guardada.' : 'Foto de referencia retirada.';
+  revalidatePath('/productos/catalogo');
+  const message = color ? (change.kind === 'save' ? 'Foto del color guardada.' : 'Foto del color retirada.') : change.kind === 'save' ? 'Foto de referencia guardada.' : 'Foto de referencia retirada.';
   return {
     ok: true,
     message: cleaned ? message : `${message} Quedó pendiente limpiar los archivos anteriores en Storage.`,
   };
 }
 
-export async function saveProductPhotoAction(productId: string, expectedId: string | null, formData: FormData) {
-  return changeReferencePhoto(productId, expectedId, { kind: 'save', formData });
+export async function saveProductPhotoAction(productId: string, expectedId: string | null, formData: FormData, color?: string) {
+  return changeReferencePhoto(productId, expectedId, { kind: 'save', formData }, color);
 }
 
-export async function removeProductPhotoAction(productId: string, expectedId: string) {
-  return changeReferencePhoto(productId, expectedId, { kind: 'remove' });
+export async function removeProductPhotoAction(productId: string, expectedId: string, color?: string) {
+  return changeReferencePhoto(productId, expectedId, { kind: 'remove' }, color);
 }

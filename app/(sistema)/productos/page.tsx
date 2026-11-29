@@ -7,7 +7,7 @@ import { CatalogProductPhoto } from '@/components/catalog-product-photo';
 import { CatalogVariantEditor } from '@/components/catalog-variant-editor';
 import { ProductForm } from '@/components/product-form';
 import { VariantSettings } from '@/components/variant-settings';
-import { PRODUCT_PHOTO_MIGRATION } from '@/lib/product-photo';
+import { COLOR_PHOTO_MIGRATION, PRODUCT_PHOTO_MIGRATION, storedColorPhoto } from '@/lib/product-photo';
 import { money, available, type Variant, type Product } from '@/lib/types';
 
 const pageSize = 50;
@@ -47,9 +47,10 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
   const requestedPage = Number(param(params.page));
   const page = Number.isSafeInteger(requestedPage) && requestedPage >= 1 && requestedPage <= 1_000_000 ? requestedPage : 1;
 
-  function listVariants(includePhoto: boolean) {
+  function listVariants(includePhoto: boolean, includeColors = false) {
     const productFields = 'name,category_id,categories(name)'
       + (includePhoto ? ',reference_photo_id' : '')
+      + (includeColors ? ',color_photo_ids' : '')
       + (admin ? ',product_code,brand' : '');
     const productJoin = selection.categoria ? 'products!inner' : 'products';
     const nameJoin = q ? ',name_match:products()' : '';
@@ -98,11 +99,14 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
     return { categories: options, combinations: Array.from(combinations.values()), error: false };
   }
 
-  const [{ data: products, error: productsError }, photoList, options] = await Promise.all([
+  const [{ data: products, error: productsError }, initialPhotos, options] = await Promise.all([
     s.from('products').select('id,product_code,name,brand,active,category_id,categories(name)').eq('active', true).order('name').limit(1000),
-    listVariants(true),
+    listVariants(true, true),
     loadFilterOptions(),
   ]);
+  const missingColorPhotos = ['42703', 'PGRST204'].includes(initialPhotos.error?.code ?? '')
+    && Boolean(initialPhotos.error?.message.includes('color_photo_ids'));
+  const photoList = missingColorPhotos ? await listVariants(true) : initialPhotos;
   const photosEnabled = !(
     ['42703', 'PGRST204'].includes(photoList.error?.code ?? '')
     && photoList.error?.message.includes('reference_photo_id')
@@ -154,6 +158,7 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
           </div>
         )}
         {admin && !photosEnabled && <p className="alert info">Aplica {PRODUCT_PHOTO_MIGRATION} en Supabase para habilitar las fotos de referencia.</p>}
+        {admin && photosEnabled && missingColorPhotos && <p className="alert info">Aplica {COLOR_PHOTO_MIGRATION} en Supabase para guardar fotos por color.</p>}
         {variantsError ? (
           <OperationLoadError title="No se pudo cargar el catálogo" href={href(page)} />
         ) : vs.length === 0 ? (
@@ -170,6 +175,8 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
                     productId={v.product_id}
                     name={v.products?.name ?? 'Prenda'}
                     photoId={v.products?.reference_photo_id ?? null}
+                    color={photosEnabled && !missingColorPhotos ? v.color : undefined}
+                    colorPhotoId={storedColorPhoto(v.products?.color_photo_ids, v.color)}
                     sku={v.sku}
                     category={categoryName(v.products)}
                     canManage={admin && photosEnabled && Boolean(v.products)}

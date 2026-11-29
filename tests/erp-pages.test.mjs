@@ -186,7 +186,7 @@ test('Catálogo: combina nombre, categoría, talla y color antes de paginar',asy
  const tree=await Page({searchParams:Promise.resolve({q:'casaca',...selection,page:'2'})});
  const queries=mock.requests.filter(u=>u.pathname.endsWith('/variants')).map(u=>u.searchParams);
  const result=queries.find(p=>p.get('limit')==='50');
- assert.match(result.get('select'),/products!inner\(name,category_id,categories\(name\),reference_photo_id\),name_match:products\(\)/);
+ assert.match(result.get('select'),/products!inner\(name,category_id,categories\(name\),reference_photo_id,color_photo_ids\),name_match:products\(\)/);
  assert.match(result.get('or'),/sku\.ilike\."%casaca%".*,name_match\.not\.is\.null/);
  assert.equal(result.get('name_match.name'),'ilike.%casaca%');
  assert.equal(result.get('products.category_id'),`eq.${category}`);
