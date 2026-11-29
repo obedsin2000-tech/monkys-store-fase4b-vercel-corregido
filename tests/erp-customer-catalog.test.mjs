@@ -96,18 +96,20 @@ test('PDF: casacas y pantalones en fichas horizontales por color, también al pa
     jacket,
     ...Array.from({ length: 4 }, (_, i) => ({ ...model, id: 'id-' + i, name: 'Pantalón ' + i })),
   ];
+  const savedPhoto = crypto.randomUUID();
+  models[2].variants = model.variants.map((v) => v.color === 'Negro' ? { ...v, photo: savedPhoto } : v);
   const fetched = [];
   const exact = [];
   const bytes = await buildCustomerPdf(models, '28/11/2026', {
     asset,
-    product: (m) => { fetched.push(m.id); return asset('cargo-beige.jpg'); },
+    product: (m, photo) => { fetched.push([m.id, photo]); return asset('cargo-beige.jpg'); },
     colorProduct: (m, color) => {
       if (m.id !== 'id-0' || color !== 'Negro') return;
       exact.push([m.id, color]);
       return asset('casaca-negra.jpg');
     },
   });
-  assert.deepEqual(fetched.sort(), models.map((m) => m.id).sort());
+  assert.deepEqual(fetched.sort(), [...models.map((m) => [m.id, m.photo]), [models[2].id, savedPhoto]].sort());
   assert.deepEqual(exact, [['id-0', 'Negro']]);
   const pdf = await PDFDocument.load(bytes);
   const links = [];

@@ -12,8 +12,9 @@ type ProductPhoto = {
   productId: string;
   name: string;
   photoId: string | null;
+  color?: string;
 };
-type DialogMode = 'view' | 'manage';
+type DialogMode = 'view' | 'manage' | 'general';
 
 function MissingPhoto() {
   return <span className="catalog-photo-placeholder"><ImageOff size={16} aria-hidden="true" /><span>Sin foto</span></span>;
@@ -22,14 +23,17 @@ function MissingPhoto() {
 export function CatalogProductPhoto({
   productId,
   name,
-  photoId,
+  photoId: generalPhotoId,
+  colorPhotoId,
+  color,
   sku,
   category,
   canManage,
   children,
-}: ProductPhoto & { sku: string; category?: string; canManage: boolean; children?: ReactNode }) {
+}: ProductPhoto & { colorPhotoId?: string | null; sku: string; category?: string; canManage: boolean; children?: ReactNode }) {
   const [failedId, setFailedId] = useState<string | null>(null);
   const [mode, setMode] = useState<DialogMode | null>(null);
+  const photoId = colorPhotoId ?? generalPhotoId;
   const opener = useRef<HTMLButtonElement>(null);
   const thumbnail = useRef<HTMLImageElement>(null);
 
@@ -77,10 +81,10 @@ export function CatalogProductPhoto({
               <button
                 type="button"
                 className="link-btn catalog-photo-manage"
-                aria-label={`Gestionar foto de ${name} · ${sku}`}
+                aria-label={`Gestionar foto de ${name}${color ? ' · ' + color : ''} · ${sku}`}
                 onClick={event => open('manage', event.currentTarget)}
               >
-                Gestionar foto
+                {color ? 'Foto por color' : 'Gestionar foto'}
               </button>
             )}
           </div>
@@ -88,9 +92,12 @@ export function CatalogProductPhoto({
       </div>
       {mode && (
         <ProductPhotoDialog
+          key={mode}
           productId={productId}
           name={name}
-          photoId={photoId}
+          color={mode === 'general' || (mode === 'view' && !colorPhotoId) ? undefined : color}
+          photoId={mode === 'view' ? photoId : mode === 'manage' && color ? colorPhotoId ?? null : generalPhotoId}
+          switchScope={color && mode !== 'view' ? () => setMode(mode === 'general' ? 'manage' : 'general') : undefined}
           mode={mode}
           onClose={() => {
             setMode(null);
@@ -106,9 +113,11 @@ function ProductPhotoDialog({
   productId,
   name,
   photoId,
+  color,
   mode,
+  switchScope,
   onClose,
-}: ProductPhoto & { mode: DialogMode; onClose: () => void }) {
+}: ProductPhoto & { mode: DialogMode; switchScope?: () => void; onClose: () => void }) {
   const title = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const pending = useRef(false);
@@ -127,7 +136,7 @@ function ProductPhotoDialog({
     if (!file || productPhotoFileError(file)) return;
     const data = new FormData();
     data.set('foto', file);
-    await submit(() => saveProductPhotoAction(productId, photoId, data));
+    await submit(() => saveProductPhotoAction(productId, photoId, data, color));
   }
 
   async function submit(action: () => Promise<ActionResult>) {
@@ -171,7 +180,7 @@ function ProductPhotoDialog({
       <div className="catalog-dialog-body" aria-busy={busy}>
         <div className="catalog-dialog-heading">
           <div>
-            <p className="small muted">Foto de referencia</p>
+            <p className="small muted">{color ? 'Foto del color · ' + color : 'Foto general del modelo'}</p>
             <h2 id={title}>{name}</h2>
           </div>
           <button
@@ -188,9 +197,9 @@ function ProductPhotoDialog({
           <div className="product-photo-enlarged">{image}</div>
         ) : (
           <>
-            <div className="product-photo-current">{image}<span className="small muted">La referencia se comparte entre todas las variantes.</span></div>
+            <div className="product-photo-current">{image}<span className="small muted">{color ? `Esta foto se usará en todas las tallas de color ${color} y en el catálogo PDF.` : 'La foto general se usa cuando el color no tiene foto propia.'}</span></div>
             <form className="form-stack" onSubmit={save}>
-              <ReferencePhotoInput file={file} onChange={setFile} disabled={busy} />
+              <ReferencePhotoInput label={color ? 'Imagen de ' + color : 'Imagen general del modelo'} file={file} onChange={setFile} disabled={busy} />
               <div className="action-row">
                 <button type="submit" className="btn primary" disabled={busy || !file || Boolean(productPhotoFileError(file))}>
                   {busy ? 'Guardando…' : 'Guardar foto'}
@@ -203,13 +212,13 @@ function ProductPhotoDialog({
               </div>
               {confirmRemove && photoId && (
                 <div className="product-photo-remove">
-                  <p>Se quitará la foto de todas las tallas y colores de esta prenda.</p>
+                  <p>{color ? `Se quitará la foto de ${color} para todas sus tallas.` : 'Se quitará la foto general del modelo.'}</p>
                   <div className="action-row">
                     <button
                       type="button"
                       className="btn danger"
                       disabled={busy}
-                      onClick={() => submit(() => removeProductPhotoAction(productId, photoId))}
+                      onClick={() => submit(() => removeProductPhotoAction(productId, photoId, color))}
                     >
                       Confirmar retiro
                     </button>
@@ -219,6 +228,9 @@ function ProductPhotoDialog({
               )}
             </form>
             <ResultMessage result={result} />
+            {switchScope && <button type="button" className="link-btn" disabled={busy} onClick={switchScope}>
+              {color ? 'Gestionar foto general del modelo' : 'Volver a la foto del color'}
+            </button>}
           </>
         )}
       </div>

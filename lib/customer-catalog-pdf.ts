@@ -12,7 +12,7 @@ import {
 type Images = {
   asset: (name: string) => Promise<Uint8Array>;
   colorProduct?: (model: CatalogModel, color: string) => Promise<Uint8Array> | undefined;
-  product: (model: CatalogModel) => Promise<Uint8Array>;
+  product: (model: CatalogModel, photoId: string) => Promise<Uint8Array>;
 };
 const width = 595.28,
   height = 841.89,
@@ -186,10 +186,14 @@ export async function buildCustomerPdf(models: CatalogModel[], date: string, ima
       const cards = await Promise.all(
         batch.map(async ({ model, group, multipleColors }) => {
           const exact = images.colorProduct?.(model, group.color);
-          let photo = exact ? exact.then((bytes) => doc.embedJpg(bytes)) : modelPhotos.get(model.id);
+          const colorPhoto = group.variants.find((v) => v.photo)?.photo;
+          const photoId = colorPhoto ?? model.photo;
+          const imageKey = JSON.stringify([model.id, photoId]);
+          let photo = exact ? exact.then((bytes) => doc.embedJpg(bytes)) : modelPhotos.get(imageKey);
           if (!photo) {
-            photo = images.product(model).then((bytes) => doc.embedJpg(bytes));
-            modelPhotos.set(model.id, photo);
+            if (!photoId) throw new Error('Falta la foto de ' + model.name + ' · ' + group.color);
+            photo = images.product(model, photoId).then((bytes) => doc.embedJpg(bytes));
+            modelPhotos.set(imageKey, photo);
           }
           const details = colorDetails(model, group);
           const lines: CardLine[] = [];
@@ -201,7 +205,7 @@ export async function buildCustomerPdf(models: CatalogModel[], date: string, ima
           if (details.commonPrice != null)
             lines.push({ type: 'price', value: catalogPrice(details.commonPrice) });
           lines.push({ type: 'link', value: 'Pedir por WhatsApp' });
-          return { model, color: group.color, photo: await photo, reference: multipleColors && !exact, lines, orderUrl: details.orderUrl };
+          return { model, color: group.color, photo: await photo, reference: multipleColors && !exact && !colorPhoto, lines, orderUrl: details.orderUrl };
         }),
       );
       const photoHeight = section === 'Casacas tácticas' ? 205 : 195;

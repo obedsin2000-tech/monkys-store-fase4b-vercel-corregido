@@ -4,7 +4,7 @@ export type CatalogModel = {
   description: string | null;
   category: string;
   photo: string | null;
-  variants: { color: string; size: string; price: number | null }[];
+  variants: { color: string; size: string; price: number | null; photo?: string }[];
 };
 
 export const catalogContact = 'https://wa.me/51989891140';
@@ -80,7 +80,7 @@ export function colorDetails(model: CatalogModel, group: ReturnType<typeof catal
 }
 
 export function catalogIssue(model: CatalogModel) {
-  if (!model.photo) return 'Falta la foto';
+  if (!model.photo && !model.variants.some((v) => v.photo)) return 'Falta la foto';
   if (model.variants.some((v) => v.price == null || !Number.isFinite(v.price))) return 'Falta el precio';
   return '';
 }
