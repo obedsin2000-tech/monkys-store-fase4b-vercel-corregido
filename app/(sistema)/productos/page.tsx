@@ -1,3 +1,4 @@
+import Link from 'next/link';
 import { requireUser } from '@/lib/auth';
 import { PageTitle, Empty } from '@/components/ui';
 import { AvailableStock, OperationCell, OperationLoadError, OperationPagination, OperationTable } from '@/components/operation-ui';
@@ -124,7 +125,9 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
 
   return (
     <>
-      <PageTitle title="Productos y variantes" description="Consulta precios y disponibilidad por talla y color." />
+      <PageTitle title="Productos y variantes" description="Consulta precios y disponibilidad por talla y color.">
+        <Link className="btn primary" href="/productos/catalogo">Generar catálogo PDF</Link>
+      </PageTitle>
       {admin && (
         <details className="disclosure">
           <summary>Registrar productos <small>Nuevo producto, talla/color o importación de Excel</small></summary>
