@@ -14,7 +14,7 @@ export default async function CustomerCatalogPage() {
         <Link href="/productos">Volver a productos</Link>
       </PageTitle>
       {inventory.ok ? (
-        <CustomerCatalog initial={inventory.models} />
+        <CustomerCatalog initial={inventory.models} canSaveDescriptions={inventory.canSaveDescriptions} />
       ) : (
         <section className="card">
           <p role="alert">{inventory.message}</p>

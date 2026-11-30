@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { catalogColors, colorKey, catalogIssue, catalogSection, type CatalogModel } from '@/lib/customer-catalog';
-import { readCustomerCatalog } from '@/lib/customer-catalog-actions';
+import { readCustomerCatalog, saveCatalogDescription } from '@/lib/customer-catalog-actions';
 import { productPhotoUrl } from '@/lib/product-photo';
 
 function photoKey(model: CatalogModel, color: string) {
@@ -44,7 +44,13 @@ async function productImage(model: CatalogModel, file?: File, photoId = model.ph
   }
 }
 
-export function CustomerCatalog({ initial }: { initial: CatalogModel[] }) {
+type DescriptionDraft = { text: string; expected: string | null };
+
+export function CustomerCatalog({ initial, canSaveDescriptions = false }: {
+  initial: CatalogModel[];
+  canSaveDescriptions?: boolean;
+}) {
+  const [descriptions, setDescriptions] = useState<Record<string, DescriptionDraft>>({});
   const [inventory, setInventory] = useState(initial);
   const [selected, setSelected] = useState<string[]>(() =>
     [...new Set(initial.map((p) => catalogSection(p.category)))].filter((s) =>
@@ -76,6 +82,35 @@ export function CustomerCatalog({ initial }: { initial: CatalogModel[] }) {
     setError('');
     setNotice('');
   }
+  async function saveDescription(model: CatalogModel) {
+    const draft = descriptions[model.id];
+    if (!draft || busy) return;
+    reset();
+    setBusy(true);
+    try {
+      const result = await saveCatalogDescription(model.id, draft.expected, draft.text);
+      if (!result.ok) {
+        if ('current' in result) {
+          const current = result.current;
+          setInventory((items) => items.map((item) => item.id === model.id ? { ...item, description: current } : item));
+          setDescriptions((items) => ({ ...items, [model.id]: { ...draft, expected: current } }));
+        }
+        setError(result.message);
+        return;
+      }
+      setInventory((items) => items.map((item) => item.id === model.id ? { ...item, description: result.description } : item));
+      setDescriptions((items) => {
+        const next = { ...items };
+        delete next[model.id];
+        return next;
+      });
+      setNotice('Descripción guardada para ' + model.name + '.');
+    } catch {
+      setError('No se pudo confirmar el guardado. Vuelve a intentarlo.');
+    } finally {
+      setBusy(false);
+    }
+  }
   async function generate(download: boolean) {
     setBusy(true);
     setError('');
@@ -84,7 +119,10 @@ export function CustomerCatalog({ initial }: { initial: CatalogModel[] }) {
       const result = await readCustomerCatalog();
       if (!result.ok) throw new Error(result.message);
       setInventory(result.models);
-      const models = result.models.filter(included).map(withPhotos);
+      const models = result.models.filter(included).map(withPhotos).map((model) => {
+        const draft = descriptions[model.id];
+        return draft ? { ...model, description: draft.text.trim() || null } : model;
+      });
       if (!models.length) {
         setPreview(null);
         throw new Error('No hay modelos con foto, precio y stock en la selección.');
@@ -179,6 +217,39 @@ export function CustomerCatalog({ initial }: { initial: CatalogModel[] }) {
           })}
         </fieldset>
       </details>
+      {selectedModels.length > 0 && (
+        <details>
+          <summary>Descripciones del catálogo</summary>
+          <p>Escribe una descripción por modelo. Aparecerá debajo del nombre en todos sus colores.
+            {canSaveDescriptions && ' Guarda el texto para reutilizarlo en tus próximos catálogos.'}
+          </p>
+          {selectedModels.map((model) => {
+            const draft = descriptions[model.id];
+            return (
+              <fieldset key={model.id} disabled={busy}>
+                <label htmlFor={'descripcion-' + model.id}>{model.name}</label>
+                <textarea id={'descripcion-' + model.id} rows={2}
+                  placeholder="Ej. Bolsillos cargo con tapa."
+                  value={draft?.text ?? model.description ?? ''}
+                  onChange={(event) => {
+                    const text = event.target.value;
+                    reset();
+                    setDescriptions((items) => {
+                      const next = { ...items };
+                      if (text === (model.description ?? '')) delete next[model.id];
+                      else next[model.id] = { text, expected: items[model.id] ? items[model.id].expected : model.description };
+                      return next;
+                    });
+                  }}
+                />
+                {canSaveDescriptions && draft && (
+                  <button type="button" className="btn outline" onClick={() => saveDescription(model)}>Guardar descripción</button>
+                )}
+              </fieldset>
+            );
+          })}
+        </details>
+      )}
       {selectedModels.length > 0 && (
         <details>
           <summary>Fotos por color para este PDF</summary>
