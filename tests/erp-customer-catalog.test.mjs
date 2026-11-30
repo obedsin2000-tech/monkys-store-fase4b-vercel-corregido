@@ -137,3 +137,25 @@ test('PDF: casacas y pantalones en fichas horizontales por color, también al pa
   assert.equal(links.length, 20);
   assert.deepEqual(links, models.flatMap((m) => catalog.catalogColors(m).map((g) => catalog.colorDetails(m, g).orderUrl)));
 });
+
+test('Catálogo: la descripción se guarda una vez por modelo y se puede retirar', async (t) => {
+  const db = await database();
+  t.after(() => db.close());
+  const code = crypto.randomUUID();
+  await db.query('SELECT public.import_catalog($1::jsonb)', [JSON.stringify(
+    ['Negro', 'Oliva'].map(color => ({ product_code: code, name: 'Pantalón', sku: crypto.randomUUID(),
+      size: 'M', color, sale_price: 100, initial_stock: 2, cost: 30, min_stock: 1 })),
+  )]);
+  const id = (await db.query('SELECT id FROM public.products')).rows[0].id;
+  const save = async (old, value) => (await db.query('SELECT public.set_catalog_description($1,$2,$3) AS ok', [id, old, value])).rows[0].ok;
+  const snapshot = async () => (await db.query('SELECT public.customer_catalog_snapshot() AS models')).rows[0].models[0];
+  assert.equal(await save(null, 'Bolsillos cargo con tapa.'), true);
+  const item = await snapshot();
+  assert.equal(item.description, 'Bolsillos cargo con tapa.');
+  assert.equal(item.variants.length, 2);
+  assert.equal(await save(null, 'Otro texto'), false);
+  assert.equal(await save(item.description, ''), true);
+  assert.equal((await snapshot()).description, null);
+  await session(db, operatorId);
+  await assert.rejects(save(null, 'Cambio'), /administrador/);
+});
