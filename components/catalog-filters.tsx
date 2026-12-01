@@ -1,5 +1,6 @@
 'use client';
 
+import { compareSizes } from '@/lib/clothing-sizes';
 import Link from 'next/link';
 import { useState } from 'react';
 
@@ -7,14 +8,6 @@ export type CatalogSelection = { categoria: string; talla: string; color: string
 export type CatalogCategory = { value: string; label: string };
 
 const collator = new Intl.Collator('es-PE', { numeric: true, sensitivity: 'base' });
-const clothingSizes = ['XXS', 'XS', 'S', 'M', 'L', 'XL', 'XXL', '2XL', 'XXXL', '3XL', '4XL', '5XL', '6XL'];
-const sizeOrder = new Map(clothingSizes.map((size, index) => [size, index]));
-
-function compareSizes(a: string, b: string) {
-  const rank = (size: string) => sizeOrder.get(size.trim().toUpperCase()) ?? clothingSizes.length;
-  return rank(a) - rank(b) || collator.compare(a, b);
-}
-
 export function CatalogFilters({ q, initial, categories, combinations }: {
   q: string;
   initial: CatalogSelection;

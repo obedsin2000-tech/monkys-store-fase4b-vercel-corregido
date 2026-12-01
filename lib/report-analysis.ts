@@ -9,12 +9,17 @@ export function parseReportRequest(tab:ReportTab|'detail',query:ReportQuery){
  const one=(name:string)=>{const value=query[name];return Array.isArray(value)?value[0]:value;};
  const period=parsePeriod(one('inicio'),one('fin'));
  const sorts=tab==='sales'?['sales','units','profit','discounts','returns']:tab==='inventory'?['low_stock','units','value','sku']:tab==='suppliers'?['purchases','deliveries','units','name']:['newest','oldest','amount_desc','amount_asc'];
- const schema=z.object({q:z.string().trim().max(80).default(''),focus:z.enum(['all','low_stock','no_sales']).default('all'),
+ const schema=z.object({category:z.union([z.string().uuid(),z.literal('sin-categoria')]).optional(),
+  garment_size:z.string().max(80).optional(),color:z.string().max(100).optional(),q:z.string().trim().max(80).default(''),focus:z.enum(['all','low_stock','no_sales']).default('all'),
   channel_sort:z.enum(['gross_sales','orders','returned','net_sales','profit','discounts']).default('gross_sales'),sort:z.string().refine(v=>sorts.includes(v),'Orden de consulta inválido').optional(),page:z.coerce.number().int().min(1).max(100000).default(1),
   as_of:z.string().datetime({offset:true}).optional(),metric:z.enum(reportMetrics).default('sales'),
   channel:z.enum(['tiktok','whatsapp','directo']).optional(),variant:z.string().uuid().optional(),
   supplier:z.union([z.string().uuid(),z.literal('unassigned')]).optional()});
- const options=schema.parse({q:one('q'),focus:one('foco'),sort:one('orden'),channel_sort:one('canal_orden'),page:one('pagina'),as_of:one('corte'),metric:one('metrica'),channel:one('canal'),variant:one('variante'),supplier:one('proveedor')});
+ const options=schema.parse({category:one('categoria')||undefined,garment_size:one('talla')||undefined,color:one('color')||undefined,q:one('q'),focus:one('foco'),sort:one('orden'),channel_sort:one('canal_orden'),page:one('pagina'),as_of:one('corte'),metric:one('metrica'),channel:one('canal'),variant:one('variante'),supplier:one('proveedor')});
+ if ((options.category || options.garment_size || options.color) && tab !== 'inventory' &&
+     !(tab === 'detail' && ['physical','available','inventory_value','low_stock','no_sales'].includes(options.metric))) {
+   throw Error('Estos filtros de prendas se aplican al inventario.');
+ }
  if(tab!=='detail'&&(options.channel||options.variant||options.supplier))throw Error('Utiliza los filtros de operación desde el detalle del indicador.');
  return {period,options:options as ReportOptions};
 }
@@ -29,8 +34,13 @@ function validateBundle(value:unknown,tab:string):asserts value is AnalysisBundl
 }
 const loadAnalysis=cache(async(tab:ReportTab|'detail',start:string,end:string,serializedOptions:string)=>{
  const {supabase,role}=await requireReportUser();if(role!=='admin')throw new ReportAccessDenied();
- const {data,error}=await supabase.rpc('report_analysis',{p_start:start,p_end:end,p_tab:tab,p_options:JSON.parse(serializedOptions)});
+ const options: ReportOptions=JSON.parse(serializedOptions);
+ const {data,error}=await supabase.rpc('report_analysis',{p_start:start,p_end:end,p_tab:tab,p_options:options});
  if(error){if(error.code==='PGRST202')throw new ReportMigrationRequired();console.error('[report_analysis]',{code:error.code||'connection'});throw Error(error.code==='P0001'?error.message:'No se pudo cargar el análisis. Revisa la conexión y vuelve a intentar.');}
- validateBundle(data,tab);return data;
+ validateBundle(data,tab);
+ if ((options.category || options.garment_size || options.color) && !data.capabilities?.inventory_filters) {
+   throw Error('Aplica 019_filtros_reporte_inventario.sql en Supabase para usar los filtros de prendas.');
+ }
+ return data;
 });
 export function fetchAnalysis(tab:ReportTab|'detail',period:Period,options:ReportOptions={}){return loadAnalysis(tab,period.start,period.end,JSON.stringify(options));}
