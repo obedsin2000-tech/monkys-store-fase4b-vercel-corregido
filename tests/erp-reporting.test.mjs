@@ -68,7 +68,10 @@ test('Análisis: permisos administrativos y auxiliares bloqueados; no acepta asi
 });
 
 test('Análisis: migración repetible no cambia pedidos, líneas, pagos ni inventario',async()=>{
- const snapshot=async()=>{const result={};for(const table of ['orders','order_lines','payments','returns','refunds','variants'])result[table]=(await db.query(`SELECT * FROM public.${table} ORDER BY id`)).rows;return result;};const before=await snapshot();await owner(async()=>{const sql=await fs.readFile(new URL('../supabase/migrations/011_reportes_analisis.sql',import.meta.url),'utf8');await db.exec(sql);await db.exec(sql);});assert.deepEqual(await snapshot(),before);
+ const snapshot=async()=>{const result={};for(const table of ['orders','order_lines','payments','returns','refunds','variants'])result[table]=(await db.query(`SELECT * FROM public.${table} ORDER BY id`)).rows;return result;};const before=await snapshot();await owner(async()=>{const sql=await fs.readFile(new URL('../supabase/migrations/011_reportes_analisis.sql',import.meta.url),'utf8');await db.exec(sql);await db.exec(sql);
+  const inventory = await fs.readFile(new URL('../supabase/migrations/019_filtros_reporte_inventario.sql',import.meta.url),'utf8');
+  await db.exec(inventory);await db.exec(inventory);
+ });assert.deepEqual(await snapshot(),before);
 });
 
 test('Visualización: agrupa todo el rango sin perder centavos, respeta meses y comparación con cero',()=>{
@@ -115,4 +118,33 @@ test('Exportación: rechaza más de 10000 filas en lugar de entregar un archivo 
 
 test('Análisis: devolución y reembolso diferidos se registran en períodos distintos',async()=>{
  const v=await catalog(db);const id=await discounted(v);await dateOrder(id,'2024-09-29T17:00Z');await returned(id,'sellable','2024-10-31T18:00Z');await owner(()=>db.query("UPDATE public.refunds SET refunded_at='2024-11-01T05:00Z' WHERE order_id=$1",[id]));const oct=await report('sales','2024-10-01','2024-10-31'),nov=await report('sales','2024-11-01','2024-11-30');assert.deepEqual([oct.current.return_value,oct.current.refunds_paid,oct.current.gross_profit_estimate],[90,0,-40]);assert.deepEqual([nov.current.return_value,nov.current.refunds_paid,nov.current.cash_net],[0,90,-90]);
+});
+
+test('Inventario: categoría, texto, talla y color concilian en lista, detalle y exportación',async()=>{
+ const variants = [
+  ['Casacas filtro','Softshell TáCTICO','M','Negro',3],
+  ['Casacas filtro','Softshell TáCTICO','XL','Negro',2],
+  ['Casacas filtro','Softshell TáCTICO','M','Oliva',4],
+  ['Pantalones filtro','Softshell trekking','M','Negro',5],
+ ];
+ const productKeys = new Map(variants.map(([category]) => [category, crypto.randomUUID()]));
+ await db.query('SELECT public.import_catalog($1::jsonb)',[JSON.stringify(variants.map(([category,name,size,color,stock])=>({
+  category,name,size,color,product_code:productKeys.get(category),sku:crypto.randomUUID(),sale_price:89,cost:45,initial_stock:stock,min_stock:1,
+ })))]);
+ const category=(await row('SELECT id FROM public.categories WHERE name=$1',['Casacas filtro'])).id;
+ const opts={category,garment_size:'M',color:'Negro',q:'tactico SOFT'};
+ const inventory=await report('inventory',undefined,undefined,opts);
+ assert.equal(inventory.stock.count,1);
+ assert.equal(inventory.current.physical,3);
+ assert.equal(inventory.stock.rows[0].size,'M');
+ assert.equal(inventory.stock.rows[0].category,'Casacas filtro');
+ assert.ok(inventory.inventory_choices.some(c=>c.product==='Softshell trekking'));
+ const detail=await report('detail',undefined,undefined,{...opts,metric:'physical'});
+ assert.equal(detail.detail.filtered_total,3);
+ assert.equal(detail.detail.rows[0].variant_id,inventory.stock.rows[0].variant_id);
+ const exported=await report('inventory',undefined,undefined,{...opts,export:true});
+ assert.deepEqual(exported.stock.rows,inventory.stock.rows);
+ const none=await report('inventory',undefined,undefined,{...opts,garment_size:'S'});
+ assert.equal(none.stock.count,0);
+ assert.equal(none.current.physical,0);
 });

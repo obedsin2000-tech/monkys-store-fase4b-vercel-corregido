@@ -13,7 +13,7 @@ export function ReportFilters({period,active,section,options={},meta,modern=fals
  <nav className="report-tabs" aria-label="Tipos de reporte">{tabs.map(t=><a key={t.url} href={reportHref(t.url,period)} aria-current={active===t.url?'page':undefined} className={active===t.url?'chosen':''}>{t.label}</a>)}</nav>
  <div className="report-presets" aria-label="Períodos rápidos">{quickPeriods().map(p=><a key={p.label} href={reportHref(active,p,{...options,as_of:undefined,page:1})} className={p.start===period.start&&p.end===period.end?'chosen':''}>{p.label}</a>)}</div>
  <form method="GET" action={active} className="report-filters-form" key={period.start+period.end+JSON.stringify(options)}>
- {Object.entries({q:options.q,foco:options.focus,orden:options.sort,canal_orden:options.channel_sort,metrica:section==='detail'?options.metric:undefined,canal:options.channel,variante:options.variant,proveedor:options.supplier}).map(([name,value])=>value?<input key={name} type="hidden" name={name} value={value}/>:null)}
+ {Object.entries({q:options.q,categoria:options.category,talla:options.garment_size,color:options.color,foco:options.focus,orden:options.sort,canal_orden:options.channel_sort,metrica:section==='detail'?options.metric:undefined,canal:options.channel,variante:options.variant,proveedor:options.supplier}).map(([name,value])=>value?<input key={name} type="hidden" name={name} value={value}/>:null)}
  <label>Desde <input type="date" name="inicio" required max={limaDate()} defaultValue={period.start}/></label>
  <label>Hasta <input type="date" name="fin" required max={limaDate()} defaultValue={period.end}/></label>
  <button className="btn primary" type="submit">Aplicar período</button><a className="btn outline" href={active}>Limpiar filtros</a>
