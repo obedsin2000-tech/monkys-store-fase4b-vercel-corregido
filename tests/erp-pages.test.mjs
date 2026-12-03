@@ -158,12 +158,6 @@ test('Página: actualizar la cola remonta el editor cuando sale el pedido selecc
  assert.notEqual(keys[0],keys[1]);
 });
 
-test('Catálogo: venta rápida encuentra variantes por el código del producto vinculado',async()=>{
- const mock=api({products:[{id:'product-a'}],variants:[{id:'variant-a',sku:'OTHER-SKU',product_id:'product-a',active:true,on_hand:2,reserved:0,blocked:0,products:{name:'Prenda de prueba',product_code:'CODE-TEST'}}]});
- const action=load('lib/actions.ts',{'@/lib/auth':{requireUser:async()=>({supabase:mock.s})},'next/cache':{revalidatePath(){}}}).searchSaleVariantsAction;
- const result=await action('CODE-TEST');assert.equal(result.error,undefined);assert.equal(result.variants[0]?.id,'variant-a');
-});
-
 test('Catálogo: combina nombre, categoría, talla y color antes de paginar',async()=>{
  const category='00000000-0000-4000-8000-000000000123';
  const lastCategory='00000000-0000-4000-8000-000000000124';

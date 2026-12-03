@@ -22,15 +22,11 @@ async function ensureAdmin(){const auth=await requireUser();if(auth.role!=='admi
 
 export async function searchSaleVariantsAction(term:string):Promise<{variants:Variant[];error?:string}>{
  try{
-  const q=z.string().trim().min(2).max(80).parse(term).replace(/[,%()_*\\]/g,' ').trim();if(q.length<2)return {variants:[]};
-  const {supabase:s}=await requireUser();const pattern=`%${q}%`;
-  const [{data:matches,error},{data:products,error:productsError}]=await Promise.all([
-   s.from('variants').select('*,products(name,product_code)').eq('active',true).or(`sku.ilike.${pattern},barcode.ilike.${pattern},size.ilike.${pattern},color.ilike.${pattern}`).order('sku').limit(50),
-   s.from('products').select('id').eq('active',true).or(`name.ilike.${pattern},product_code.ilike.${pattern}`).limit(50)
-  ]);
-  if(error||productsError)throw new Error((error||productsError)!.message);let results=(matches||[]) as unknown as Variant[];
-  const ids=(products||[]).map(p=>p.id);if(ids.length){const {data,error:productError}=await s.from('variants').select('*,products(name,product_code)').eq('active',true).in('product_id',ids).order('sku').limit(50);if(productError)throw new Error(productError.message);const byId=new Map(results.map(v=>[v.id,v]));for(const v of (data||[]) as unknown as Variant[])byId.set(v.id,v);results=[...byId.values()].slice(0,50);}
-  return {variants:results};
+  const query = z.string().trim().min(2).max(80).parse(term);
+  const {supabase} = await requireUser();
+  const {data, error} = await supabase.rpc('search_sale_variants', {p_query: query});
+  if (error) throw new Error(error.message);
+  return {variants: (data ?? []) as Variant[]};
  }catch(e){return {variants:[],error:e instanceof Error?e.message:'No se pudo buscar el catálogo.'};}
 }
 export async function findSaleVariantAction(rawCode:string):Promise<{variant?:Variant;error?:string}>{
