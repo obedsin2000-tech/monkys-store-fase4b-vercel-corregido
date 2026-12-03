@@ -30,7 +30,7 @@ function api({orders=[],shipments=[],customers=[],products=[],variants=[],dniErr
    }
   }
   if(url.pathname.endsWith('/orders')){
-   rows=orders;
+   rows=p.get('channel')==='neq.directo'?orders.filter(o=>o.channel!=='directo'):orders;
    if(p.get('id'))rows=rows.filter(o=>o.id===p.get('id').slice(3));
    if(p.get('status'))rows=rows.filter(o=>o.status===p.get('status').slice(3));
    if(p.get('sent')==='is.null')rows=rows.filter(o=>!shipments.some(s=>s.order_id===o.id&&['dispatched','delivered'].includes(s.status)));
@@ -212,4 +212,21 @@ test('Página: pedidos muestran el descuento guardado y no lo inventan en ventas
   // El comodín funciona también cuando la base aún no tiene la columna de 010.
   assert.match(mock.requests.find(u=>u.pathname.endsWith('/orders')).searchParams.get('select'),/order_lines\(\*,variants\(/);
  }
+});
+
+
+test('Recojo en tienda conserva cobros y devoluciones y excluye la preparación de envío',async()=>{
+ const orders=['directo','whatsapp'].map(channel=>({...base,id:channel,channel}));
+ const mock=api({orders});
+ const Page=load('app/(sistema)/pedidos/page.tsx',shippingMocks(mock.s)).default;
+ const cards=nodes(await Page({searchParams:Promise.resolve({})}),n=>n.type==='article');
+ const [direct,remote]=cards.map(card=>renderToStaticMarkup(card));
+ assert.match(direct,/Recojo en tienda/);
+ assert.doesNotMatch(direct,/Ver envío|whatsapp/i);
+ assert.match(direct,/Historial de cobros/);
+ assert.match(direct,/Registrar devolución/);
+ assert.match(remote,/Ver envío/);
+ const Queue=load('app/(sistema)/envios/page.tsx',shippingMocks(mock.s)).default;
+ const editor=nodes(await Queue({searchParams:Promise.resolve({})}),n=>n.type===Manager)[0];
+ assert.deepEqual(editor.props.orders.map(o=>o.id),['whatsapp']);
 });
