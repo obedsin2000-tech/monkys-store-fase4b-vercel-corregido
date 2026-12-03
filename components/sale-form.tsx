@@ -132,8 +132,8 @@ export function SaleForm({variants,customers}:{variants:Variant[];customers:Cust
    <label>Escáner de código de barras (lector USB)<input ref={scannerRef} autoFocus value={scanCode} onChange={e=>setScanCode(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();void scan();}}} placeholder="Enfoca aquí y escanea" aria-label="Escanear código para agregar una unidad"/></label>
    <p className="muted small">Cada lectura suma 1 unidad al carrito y verifica el disponible. También puedes escribir un SKU manualmente. El escaneo todavía no confirma ninguna venta.</p>
    <form onSubmit={add} className="form-section" aria-label="Añadir prenda">
-    <label>Buscar por SKU, código, talla, color o nombre
-     <input type="search" value={query} onChange={e=>changeQuery(e.target.value)} placeholder="Ej. pantalón"/>
+    <label>Buscar por categoría, nombre, color, talla, SKU o código
+     <input type="search" value={query} onChange={e=>changeQuery(e.target.value)} placeholder="Ej. pantalon negro 32" maxLength={80}/>
     </label>
     {searching && <p className="field-hint" role="status">Buscando en el catálogo…</p>}
     {search?.error && <p className="field-error" role="alert">{search.error}</p>}

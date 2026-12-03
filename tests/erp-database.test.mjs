@@ -255,3 +255,21 @@ test('SQL: código duplicado revierte toda la edición y el operador no puede gu
  assert.equal(await scalar("SELECT id FROM public.categories WHERE name='Categoría de reversión'"), undefined);
  assert.equal(await scalar("SELECT id FROM public.audit_events WHERE event='update_variant_identity' AND entity_id=$1", [id]), undefined);
 });
+
+test('Venta rápida encuentra el modelo por categoría, acentos, código y combinación de campos', async () => {
+ await session(db, adminId);
+ const model = {name:'Cargo de ruta',category:'PANTALÓN',product_code:'CAT-RUTA',
+  sku:'VAR-RUTA',size:'32',color:'Negro',sale_price:89,initial_stock:1};
+ await db.query('SELECT public.create_catalog_item($1::jsonb)', [JSON.stringify(model)]);
+ await session(db, operatorId);
+ try {
+  for (const term of ['pant','pantalon','pantalón','PANTALON','32 negro pantalon','CAT-RUTA','VAR-RUTA']) {
+   const {rows} = await db.query('SELECT item FROM public.search_sale_variants($1) item', [term]);
+   assert.ok(rows.some(({item}) => item.sku === model.sku && item.products.name === model.name), term);
+  }
+  const {rows} = await db.query("SELECT item FROM public.search_sale_variants('pantalon azul 32') item");
+  assert.ok(rows.every(({item}) => item.sku !== model.sku));
+ } finally {
+  await session(db, adminId);
+ }
+});
