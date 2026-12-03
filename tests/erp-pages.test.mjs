@@ -34,8 +34,11 @@ function api({orders=[],shipments=[],customers=[],products=[],variants=[],dniErr
    if(p.get('id'))rows=rows.filter(o=>o.id===p.get('id').slice(3));
    if(p.get('status'))rows=rows.filter(o=>o.status===p.get('status').slice(3));
    if(p.get('sent')==='is.null')rows=rows.filter(o=>!shipments.some(s=>s.order_id===o.id&&['dispatched','delivered'].includes(s.status)));
-   if(p.get('or')){
-    const expression=p.get('or');
+   for(const expression of p.getAll('or')){
+    if(expression==='(channel.neq.directo,status.neq.confirmed)'){
+     rows=rows.filter(o=>o.channel!=='directo'||o.status!=='confirmed');
+     continue;
+    }
     rows=rows.filter(o=>expression.includes(`customer_id.in.(${o.customer_id})`)||expression.includes(`order_number.eq.${o.order_number}`)||[o.buyer_name,o.tiktok_handle].filter(Boolean).some(name=>expression.toLowerCase().includes(`%${name.toLowerCase()}%`)));
    }
   }
@@ -145,7 +148,7 @@ test('Página: pedidos encuentran un cliente vinculado y el número de pedido',a
   const tree=await Page({searchParams:Promise.resolve({q})});assert.equal(nodes(tree,n=>n.props?.className==='order-card').length,1);
   const query=mock.requests.find(u=>u.pathname.endsWith('/orders'));
   assert.ok(!query.searchParams.get('or').includes('shipments.'));
-  if(q==='#123')assert.match(query.searchParams.get('or'),/order_number.eq.123/);
+  if(q==='#123')assert.ok(query.searchParams.getAll('or').some(expr=>expr.includes('order_number.eq.123')));
  }
 });
 
@@ -215,17 +218,15 @@ test('Página: pedidos muestran el descuento guardado y no lo inventan en ventas
 });
 
 
-test('Recojo en tienda conserva cobros y devoluciones y excluye la preparación de envío',async()=>{
+test('Pedidos y despacho excluyen ventas directas confirmadas y Pedidos conserva las reservas',async()=>{
  const orders=['directo','whatsapp'].map(channel=>({...base,id:channel,channel}));
+ orders.push({...base,id:'reserva',channel:'directo',status:'reserved',payment_status:'pending',order_number:2});
  const mock=api({orders});
  const Page=load('app/(sistema)/pedidos/page.tsx',shippingMocks(mock.s)).default;
- const cards=nodes(await Page({searchParams:Promise.resolve({})}),n=>n.type==='article');
- const [direct,remote]=cards.map(card=>renderToStaticMarkup(card));
- assert.match(direct,/Recojo en tienda/);
- assert.doesNotMatch(direct,/Ver envío|whatsapp/i);
- assert.match(direct,/Historial de cobros/);
- assert.match(direct,/Registrar devolución/);
- assert.match(remote,/Ver envío/);
+ const tree=await Page({searchParams:Promise.resolve({})});
+ const cards=nodes(tree,n=>n.type==='article');
+ assert.deepEqual(cards.map(card=>card.key),['whatsapp','reserva']);
+ assert.match(renderToStaticMarkup(tree),/2 pedidos/);
  const Queue=load('app/(sistema)/envios/page.tsx',shippingMocks(mock.s)).default;
  const editor=nodes(await Queue({searchParams:Promise.resolve({})}),n=>n.type===Manager)[0];
  assert.deepEqual(editor.props.orders.map(o=>o.id),['whatsapp']);
