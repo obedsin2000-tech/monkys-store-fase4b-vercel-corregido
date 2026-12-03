@@ -41,7 +41,7 @@ export default async function Envios({searchParams}:{searchParams:Promise<{q?:st
  }
  // Filtra en PostgreSQL antes de contar y paginar. Solo se solicita la columna
  // status de shipments: la lectura directa del DNI sigue bloqueada por 008.
- let orderQuery=s.from('orders').select('id,order_number,buyer_name,tiktok_handle,status,customers(name),sent:shipments(status)',{count:'exact'}).eq('status','confirmed').in('sent.status',['dispatched','delivered']).is('sent',null);
+ let orderQuery=s.from('orders').select('id,order_number,buyer_name,tiktok_handle,status,customers(name),sent:shipments(status)',{count:'exact'}).eq('status','confirmed').neq('channel','directo').in('sent.status',['dispatched','delivered']).is('sent',null);
  if(orderId)orderQuery=orderQuery.eq('id',orderId);
  if(searchFilters.length)orderQuery=orderQuery.or(searchFilters.join(','));
  const {data:orderRows,error:ordersError,count}=await orderQuery.order('created_at',{ascending:false}).order('id').range((page-1)*queuePageSize,page*queuePageSize-1);
@@ -52,7 +52,7 @@ export default async function Envios({searchParams}:{searchParams:Promise<{q?:st
   : {data:[],error:null};
 
  let shipmentQuery=s.from('shipments').select('id,order_id,recipient_name,phone,department,province,district,carrier,agency_address,tracking_code,status,updated_at,orders(order_number)',{count:'exact'});
- let printQuery=s.from('shipments').select('order_id,orders!inner(status)').eq('orders.status','confirmed').in('status',['preparing','pending']);
+ let printQuery=s.from('shipments').select('order_id,orders!inner(status)').eq('orders.status','confirmed').neq('orders.channel','directo').in('status',['preparing','pending']);
  if(orderId){
   shipmentQuery=shipmentQuery.eq('order_id',orderId);
   printQuery=printQuery.eq('order_id',orderId);

@@ -31,6 +31,7 @@ export default async function Orders({searchParams}:{searchParams:Promise<{q?:st
  {(q||status)&&<div className="filter-summary"><span>Filtros activos</span>{q&&<span className="filter-chip">Búsqueda <strong>{q}</strong></span>}{status&&<Status value={status}/>}</div>}
  {error||customerLookupError?<OperationLoadError title="No se pudo cargar la búsqueda de pedidos" href={link(page)}/>:!orders.length?<Empty title={q||status?'Sin coincidencias':'Sin pedidos por atender'} text={q||status?'Prueba otro nombre o número, cambia el estado o limpia los filtros.':'Los pedidos pendientes de atención aparecerán aquí.'}/>:<div className="orders-list">{orders.map(o=>{
  const discount=(o.order_lines||[]).reduce((sum,line)=>sum+Math.round(Math.max(0,Number(line.catalog_unit_price??line.unit_price)-Number(line.unit_price))*100)*line.quantity,0)/100;
+ const pickup=o.channel==='directo';
  const shipmentPhone=Array.isArray(o.shipments)?o.shipments[0]?.phone:o.shipments?.phone;const phone=o.customers?.phone||shipmentPhone;
  const orderLink=new URLSearchParams({pedido:o.id});
  const paymentHref=o.status==='reserved'?`/cobros?${orderLink}`:'/cobros';
@@ -61,9 +62,10 @@ export default async function Orders({searchParams}:{searchParams:Promise<{q?:st
   {o.payment_status==='pending'?<OrderActions id={o.id} status={o.status}/>:<Link className="btn primary compact" href={paymentHref}>Registrar saldo pendiente</Link>}
  </div>}
  <div className="action-row order-links">
-  {o.status==='confirmed'&&<Link className="btn primary compact" href={`/envios?${orderLink}`}>Ver envío</Link>}
+  {o.status==='confirmed'&&pickup&&<span className="muted small">Recojo en tienda</span>}
+  {o.status==='confirmed'&&!pickup&&<Link className="btn primary compact" href={`/envios?${orderLink}`}>Ver envío</Link>}
   <div className="action-row">
-   {o.status==='confirmed'&&<WhatsAppLink phone={phone} label="Avisar pago por WhatsApp" message={`Hola ${o.buyer_name||'👋'}, te confirmamos el pago de tu pedido #${o.order_number} por ${money(o.total)}. Estamos preparando tu compra. Gracias por elegir Monky's Store.`}/>}
+   {o.status==='confirmed'&&!pickup&&<WhatsAppLink phone={phone} label="Avisar pago por WhatsApp" message={`Hola ${o.buyer_name||'👋'}, te confirmamos el pago de tu pedido #${o.order_number} por ${money(o.total)}. Estamos preparando tu compra. Gracias por elegir Monky's Store.`}/>}
    <Link className="small-link" href={paymentHref}>{o.status==='reserved'?'Ver cobros del pedido':'Historial de cobros'}</Link>
    {o.status==='confirmed'&&<Link className="small-link" href="/devoluciones">Registrar devolución</Link>}
   </div>
